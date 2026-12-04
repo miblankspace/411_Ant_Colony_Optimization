@@ -1,7 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from data_loader import load_mandl1
-
 """
 Ant Colony Optimization (ACO) algorithm for bus route optimization.
 
@@ -26,39 +25,57 @@ Constraints:
 - Valid connections between stops (i.e. edges in the graph)
 
 """
+
 NUM_ROUTES = 4
 MAX_ROUTE_LENGTH = 8
+NUM_ANTS = 10
+NUM_ITERATIONS = 10
 
-# def ant_colony(graph, num_ants, num_iterations, alpha=1.0, beta=2.0, evaporation_rate=0.9):
-#     # Initialize pheromone levels
-
-#     # Generate ants
-
-#     # Construct bus routes
-
-#     # Evaluate
-
-#     # Update pheromones
-
-#     # Return the best network
-
- # Load dataset
+# Load dataset
 travel_time_matrix, demand_matrix = load_mandl1()
 
-# Print travel time matrix
-print("=== TRAVEL TIME MATRIX ===")
-print(travel_time_matrix)
+'''
+Parameters
 
-# Print demand matrix
-print("\n=== DEMAND MATRIX ===")
-print(demand_matrix)
+Graph: The transit network graph (represented as a matrix) with travel time (weight) and valid connections (direction)
+Demand: The demand matrix that shows demand of origin-destination pairs
+Alpha: Weight of pheromone influence (pheromone: historical influence)
+Beta: Weight of heuristic influence (heuristic: current most desirable option - least travel time)
 
-# Validate dimensions
-print("\n=== VALIDATION ===")
-print("Travel time shape:", travel_time_matrix.shape)
-print("Demand shape:", demand_matrix.shape)
+Ant: Each ant represents a candidate route for that iteration.
+'''
+def ant_colony(graph, demand, K, L_max, num_ants, num_iterations, alpha=1.0, beta=2.0, evaporation_rate=0.9):
+    
+    # Initialize pheromone matrix
+    feasible = np.isfinite(travel_time_matrix)
+    np.fill_diagonal(feasible, False)
+    pheromones = np.where(feasible, 1.0, 0.0)
 
-print("Number of directed links:",
-        (travel_time_matrix != float("inf")).sum() - 15)
+    # Generate ants
+    ants = [[] for _ in range(num_ants)]
 
-print("Total demand:", demand_matrix.sum())
+    # Construct bus routes (each ant)
+    for ant in ants:
+        # Initiate first stop
+        start = np.random.randint(0, graph.shape[0])
+        route = [start]
+
+        # Iterate
+
+        
+
+    # Evaluate
+
+    # Update pheromones
+
+    # Return the best network
+
+def evaluate_objective():
+    print("to do")
+
+#F1: demand-weighted travel-time performance score
+def evaluate_f1():
+    print("to do")
+
+# run
+ant_colony(travel_time_matrix, demand_matrix, NUM_ROUTES, MAX_ROUTE_LENGTH, NUM_ANTS, NUM_ITERATIONS)
