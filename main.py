@@ -300,7 +300,7 @@ def evaluate_f2(network, demand_matrix):
     for i in range(K):
         route_dist[i, i] = 0
         for j in range(i + 1, K):
-            if route_Sets[i] & route_sets[j]:  # If routes share a stop
+            if route_sets[i] & route_sets[j]:  # If routes share a stop
                 route_dist[i, j] = 1
                 route_dist[j, i] = 1
 
