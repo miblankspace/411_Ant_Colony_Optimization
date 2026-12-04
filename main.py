@@ -3,7 +3,6 @@ import matplotlib.pyplot as plt
 from data_loader import load_mandl1
 import heapq
 """
-[test]
 Ant Colony Optimization (ACO) algorithm for bus route optimization. 
 
 Objective:
@@ -223,7 +222,7 @@ def evaluate_objective(network, graph, demand_matrix, shortest_times):
     # F1 is maximize, so the entire objective is maximize for now. if want to minimize, then -weight * F1
     # Evaluate individual objective functions
     f1 = evaluate_f1(network, graph, demand_matrix, shortest_times)
-    f2 = 0  # Placeholder for F2
+    f2 = evaluate_f2(network, demand_matrix)
     f3 = 0  # Placeholder for F3
 
     # Combine objectives using weights from the paper
@@ -281,6 +280,72 @@ def evaluate_f1(network, graph, demand_matrix, shortest_times):
 
     # Return demand-weighted average score
     return weighted_score / total_demand
+
+def evaluate_f2(network, demand_matrix):
+    num_stops = demand_matrix.shape[0]
+    K = len(network)
+    route_sets = [set(route) for route in network]
+    
+    # constants from paper
+    a = 1.0
+    b = 0.5
+    c = 0.25
+
+    k2 = 10 # upper bound of F2 (same as F1)
+    alpha2 = a #all demand direct -> d_t = a
+    beta2 = k2/alpha2 #lower bound from paper
+
+    #Route graph
+    route_dist = np.full((K, K), np.inf)
+    for i in range(K):
+        route_dist[i, i] = 0
+        for j in range(i + 1, K):
+            if route_Sets[i] & route_sets[j]:  # If routes share a stop
+                route_dist[i, j] = 1
+                route_dist[j, i] = 1
+
+    # Floyd-Warshall algorithm to find shortest paths between routes
+    for m in range(K):
+        for i in range(K):
+            for j in range(K):
+                if route_dist[i, m] + route_dist[m, j] < route_dist[i, j]:
+                    route_dist[i, j] = route_dist[i, m] + route_dist[m, j]
+    
+    # which routes serve each stop
+    routes_at = [[k for k in range(K) if stop in route_sets[k]] for stop in range(num_stops)]
+
+    # put each OD pair into one of the 3 categories (direct, 1 transfer, 2 transfers)
+    total_demand = 0
+    demand_by_transfers = {0: 0, 1: 0, 2: 0}
+
+    for i in range(num_stops):
+        for j in range(num_stops):
+            demand = demand_matrix[i, j]
+
+            if i == j or demand == 0:
+                continue
+
+            total_demand += demand #unserved pairs will be counted in the denominator of F2
+
+
+            # Find the minimum number of transfers needed
+            transfers = min((route_dist[k1][k2] for k1 in routes_at[i] for k2 in routes_at[j]), default=np.inf,
+            )
+
+            if transfers <= 2:
+                demand_by_transfers[transfers] += demand
+
+    if total_demand == 0:
+            return 0
+    #shares of demand served by each transfer category
+    d0 = demand_by_transfers[0] / total_demand
+    d1 = demand_by_transfers[1] / total_demand
+    d2 = demand_by_transfers[2] / total_demand
+
+    d_T = a * d0 + b * d1 + c * d2 
+   
+    return beta2 * d_T
+
 
 def calculate_direct_ivt(network, graph, origin, destination):
     # Helper for evaluating f1
