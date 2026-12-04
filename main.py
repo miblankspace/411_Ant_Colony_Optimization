@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from data_loader import load_mandl1
+import heapq
 """
 Ant Colony Optimization (ACO) algorithm for bus route optimization.
 
@@ -23,6 +24,7 @@ Constraints:
 - Fixed number of routes
 - Maximum route length (number of stops per route)
 - Valid connections between stops (i.e. edges in the graph)
+- A network must cover all stops (every stop must be included in at least one route)
 
 """
 
@@ -43,59 +45,111 @@ Demand: The demand matrix that shows demand of origin-destination pairs
 Alpha: Weight of pheromone influence (pheromone: historical influence)
 Beta: Weight of heuristic influence (heuristic: current most desirable option - least travel time)
 
-Ant: Each ant represents a candidate route for that iteration.
+Ant: Each ant represents a complete candidate network (set of K routes)
 '''
 def ant_colony(graph, demand, K, L_max, L_min, num_ants, num_iterations, alpha=1.0, beta=2.0, evaporation_rate=0.9):
-    
+
+    shortest_times = calculate_shortest_times(graph)
+
     # Initialize pheromone matrix
-    feasible = np.isfinite(travel_time_matrix)
+    feasible = np.isfinite(graph)
     np.fill_diagonal(feasible, False)
     pheromones = np.where(feasible, 1.0, 0.0)
 
-    # Generate ants
-    # ants = [[] for _ in range(num_ants)]
+    # Store best solution found
+    best_network = None
+    best_score = -np.inf
 
-    # # Construct bus routes (each ant)
-    # for ant in ants:
-    #     # Construct one candidate network
-    #     print("to do")
+    # Iterate
+    for iteration in range(num_iterations):
+        colony = []
+        scores = []
 
-        # Iterate
-    network = construct_network(graph, pheromones, K, L_max, L_min, alpha, beta)
-    
-    for i, route in enumerate(network):
-        print(f"Route {i + 1}: {route}")
-        print(f"Length: {len(route)}")
-        
+        # Each ant constructs one candidate network
+        for _ in range(num_ants):
+            network = construct_network(graph, pheromones, K, L_max, L_min, alpha, beta)
 
-    # Evaluate
+            if network is None: # fallback if no feasible network is constructed
+                # print("No feasible network constructed. Skipping this ant.")
+                continue
 
-    # Update pheromones
+            # Evaluate the network
+            score = evaluate_objective(network, graph, demand, shortest_times)
 
-    # Return the best network
+            colony.append(network)
+            scores.append(score)
+
+            # Update global best solution
+            if score > best_score:
+                best_score = score
+                best_network = network
+
+        # Evaporate pheromones
+        pheromones *= (1 - evaporation_rate)
+
+        # Deposit pheromones from all ants
+        for network, score in zip(colony, scores):
+            pheromones = update_pheromones(pheromones, network, score)
+
+    return best_network, best_score
+
+def update_pheromones(pheromones, network, score):
+    # Deposit pheromones on edges used by the network
+    Q = 0.01 # affects how much pheromone is deposited -> affects how strongly successful networks influence future iterations (can change)
+    deposit = Q * score # maximizing
+
+    for route in network:
+        for k in range(len(route) - 1):
+            i = route[k]
+            j = route[k + 1]
+
+            pheromones[i, j] += deposit
+    return pheromones
 
 def construct_network(graph, pheromones, K, L_max, L_min, alpha, beta):
-    network = []
-    previous_stops = set()
+    for attempt in range(100): # Limit number of attempts to construct a feasible network
+        network = []
+        previous_stops = set()
 
-    route_count = 0
+        route_count = 0
+        route_attempts = 0
 
-    while route_count < K:
-        rv = np.random.choice([True, False])
-        desired_length = np.random.randint(L_min, L_max + 1) if rv else L_max
+        while route_count < K and route_attempts < 100:
+            route_attempts += 1
+            rv = np.random.choice([True, False])
+            desired_length = np.random.randint(L_min, L_max + 1) if rv else L_max
 
-        route = construct_route(graph, pheromones, list(previous_stops),desired_length, alpha, beta)
+            route = construct_route(graph, pheromones, list(previous_stops),desired_length, alpha, beta)
 
-        if route is not None: # If a valid route was constructed
-            network.append(route)
-            previous_stops.update(route)
-            route_count += 1
+            if route is not None: # If a valid route was constructed
+                network.append(route)
+                previous_stops.update(route)
+                route_count += 1
 
-    return network
+        if route_count < K:
+            # print("Could not construct all routes. Regenerating network.")
+            continue
 
-def feasibility_check(graph):
-    # Determine whether all stops in the original network are included in the route sets
-    print("to do")
+        if feasibility_check(network, graph):
+            # print("Feasible network constructed.")
+            return network
+
+        # print(f"Attempt {attempt + 1}: Infeasible network. Regenerating.")
+
+    return None
+
+def feasibility_check(network, graph):
+    # Check whether all stops are covered
+    num_stops = graph.shape[0]
+    covered_stops = set()
+
+    for route in network:
+        covered_stops.update(route)
+
+    return covered_stops == set(range(num_stops))
+
+def make_small_change(network, graph): # this is what i was talking about (step 5b in doc)
+    pass
 
 def construct_route(graph, pheromones, previous_stops, desired_length, alpha, beta):
     # Select starting stop
@@ -108,15 +162,15 @@ def construct_route(graph, pheromones, previous_stops, desired_length, alpha, be
     # Construct route until desired length is reached
     while len(route) < desired_length:
         current_stop = route[-1]
-        neighbours = find_neighbours(graph, current_stop, route)
+        neighbours = find_neighbours(graph, current_stop, route, previous_stops)
 
         if len(neighbours) == 0: # If no viable neighbours
             route.reverse() # Reverse: try extending from the other end of the route
             current_stop = route[-1]
-            neighbours = find_neighbours(graph, current_stop, route)
+            neighbours = find_neighbours(graph, current_stop, route, previous_stops)
 
             if len(neighbours) == 0: # If still no viable neighbours
-                print("Route incomplete. Discarding route.")
+                # print("Route incomplete. Discarding route.")
                 return None
 
             # print("Reversed route:", [s + 1 for s in route])
@@ -150,18 +204,134 @@ def calculate_probabilities(graph, pheromones, current_stop, neighbours, alpha, 
 
     return probabilities
 
-def find_neighbours(graph, current_stop, route):
-    # Find directly connected, unvisited neighbours
-    neighbours = np.where(np.isfinite(graph[current_stop]))[0] # array of indices of directly connected stops
-    neighbours = [n for n in neighbours if n not in route] # unvisisted in current route
-    return neighbours
+def find_neighbours(graph, current_stop, route, previous_stops):
+    # Find directly connected neighbours
+    neighbours = np.where(np.isfinite(graph[current_stop]))[0]
 
-def evaluate_objective():
-    print("to do")
+    # Prioritize stops not visited in previous routes or the current route
+    unvisited_neighbours = [n for n in neighbours if n not in route and n not in previous_stops]
+
+    # If none are available, allow stops visited in previous routes
+    if len(unvisited_neighbours) == 0:
+        unvisited_neighbours = [n for n in neighbours if n not in route]
+
+    return unvisited_neighbours
+
+def evaluate_objective(network, graph, demand_matrix, shortest_times):
+    # TO DO - Expand to include F2, F3, F4
+    # F1 is maximize, so the entire objective is maximize for now. if want to minimize, then -weight * F1
+    # Evaluate individual objective functions
+    f1 = evaluate_f1(network, graph, demand_matrix, shortest_times)
+    f2 = 0  # Placeholder for F2
+    f3 = 0  # Placeholder for F3
+
+    # Combine objectives using weights from the paper
+    w1 = 2.0
+    w2 = 1.0
+    w3 = 1.0
+
+    fitness = w1 * f1 + w2 * f2 + w3 * f3
+    return fitness
 
 #F1: demand-weighted travel-time performance score
-def evaluate_f1():
-    print("to do")
+def evaluate_f1(network, graph, demand_matrix, shortest_times):
+
+    weighted_score = 0
+    total_demand = 0
+
+    num_stops = graph.shape[0]
+
+    # Iterate through every origin-destination pair
+    for i in range(num_stops):
+        for j in range(num_stops):
+
+            demand = demand_matrix[i, j]
+
+            # Skip pairs with no demand and trips from a stop to itself
+            if i == j or demand == 0:
+                continue
+
+            # Calculate direct in-vehicle travel time
+            ivt = calculate_direct_ivt(network, graph, i, j)
+
+            # Skip OD pairs that are not directly served -> currently does not affect score, TO DO (transfers)
+            if not np.isfinite(ivt):
+                continue
+
+            detour = ivt - shortest_times[i, j]
+
+            # Research paper-defined constants
+            x_m = 20
+            k1 = 10
+            beta1 = -0.5
+
+            # Convert detour into a performance score, based on paper
+            if 0 <= detour <= x_m:
+                score = beta1 * detour + k1
+            else:
+                score = 0
+
+            # Accumulate demand-weighted score
+            weighted_score += demand * score
+            total_demand += demand
+
+    if total_demand == 0:
+        return 0
+
+    # Return demand-weighted average score
+    return weighted_score / total_demand
+
+def calculate_direct_ivt(network, graph, origin, destination):
+    # Helper for evaluating f1
+    # Calculate the shortest direct in-vehicle travel time between two stops
+    # DOES NOT ACCOUNT FOR TRANSFERS YET - TO DO (ONLY CONSIDERS DIRECT ROUTES)
+    min_time = np.inf
+
+    for route in network:
+        if origin in route and destination in route:
+            i = route.index(origin)
+            j = route.index(destination)
+
+            start = min(i, j)
+            end = max(i, j)
+
+            travel_time = sum(graph[route[k], route[k + 1]] for k in range(start, end)) # Add up times of every edge
+
+            min_time = min(min_time, travel_time)
+
+    return min_time
+
+def calculate_shortest_times(graph):
+    # Calculate the shortest possible travel time between every pair of stops using Dijkstra's algorithm
+    # Uh I used AI for this lol bc I can't DSA
+    num_stops = graph.shape[0]
+    shortest_times = np.full((num_stops, num_stops), np.inf)
+
+    for source in range(num_stops):
+        distances = shortest_times[source]
+        distances[source] = 0
+
+        queue = [(0, source)]
+
+        while queue:
+            current_time, current = heapq.heappop(queue)
+
+            if current_time > distances[current]:
+                continue
+
+            for neighbour in np.where(np.isfinite(graph[current]))[0]:
+                new_time = current_time + graph[current, neighbour]
+
+                if new_time < distances[neighbour]:
+                    distances[neighbour] = new_time
+                    heapq.heappush(queue, (new_time, neighbour))
+
+    return shortest_times
 
 # run
-ant_colony(travel_time_matrix, demand_matrix, NUM_ROUTES, L_MAX, L_MIN, NUM_ANTS, NUM_ITERATIONS)
+best_network, best_score = ant_colony(travel_time_matrix, demand_matrix, NUM_ROUTES, L_MAX, L_MIN, NUM_ANTS, NUM_ITERATIONS)
+print("\nBest Network:")
+for i, route in enumerate(best_network):
+    print(f"Route {i + 1} stops: {[int(stop + 1) for stop in route]}")
+
+print(f"\nBest Score: {best_score:.4f}") # f1 out of 10, * 2 (weight) = out of 20, so best score is 20.0 currently, but change after implement f2, f3, f4
