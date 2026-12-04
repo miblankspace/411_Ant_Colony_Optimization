@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 from data_loader import load_mandl1
 import heapq
 """
-Ant Colony Optimization (ACO) algorithm for bus route optimization.
+Ant Colony Optimization (ACO) algorithm for bus route optimization. g
 
 Objective:
 Optimize a transit network (aka, generate a set of bus routes) to minimize:
