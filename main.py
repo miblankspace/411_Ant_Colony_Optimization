@@ -239,6 +239,7 @@ def evaluate_f1(network, graph, demand_matrix, shortest_times):
     weighted_score = 0
     total_demand = 0
 
+    # meaning if .shape is (3, 2), returns (3,)
     num_stops = graph.shape[0]
 
     # Iterate through every origin-destination pair
@@ -347,6 +348,13 @@ def evaluate_f2(network, demand_matrix):
     return beta2 * d_T
 
 
+def calculate_f3(network, demand_matrix):
+    # testing things out
+    k3 = 10 # upper bound of F3 (same as F2 and F1)
+    beta3 = -k3 # lower bound from paper
+
+    d_un = 0 # the share of unsatisfied passengers, i.e., those that cannot reach their destination with two or fewer transfers.
+
 def calculate_direct_ivt(network, graph, origin, destination):
     # Helper for evaluating f1
     # Calculate the shortest direct in-vehicle travel time between two stops
@@ -370,6 +378,7 @@ def calculate_direct_ivt(network, graph, origin, destination):
 def calculate_shortest_times(graph):
     # Calculate the shortest possible travel time between every pair of stops using Dijkstra's algorithm
     # Uh I used AI for this lol bc I can't DSA
+    # graph.shape returns size of matrix e.g. (3, 2). graph.shape[0] returns graph.len (length of row)
     num_stops = graph.shape[0]
     shortest_times = np.full((num_stops, num_stops), np.inf)
 
