@@ -339,8 +339,10 @@ def evaluate_f2_f3(network, demand_matrix):
             if transfers <= 2:
                 demand_by_transfers[transfers] += demand
 
+    # catch edge case so that we don't divide by zero in next step
     if total_demand == 0:
-            return 0
+            return 0, 0
+
     #shares of demand served by each transfer category
     d0 = demand_by_transfers[0] / total_demand
     d1 = demand_by_transfers[1] / total_demand
