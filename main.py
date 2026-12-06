@@ -350,7 +350,7 @@ def evaluate_f2_f3(network, demand_matrix):
     d_T = a * d0 + b * d1 + c * d2 
 
     #find d_un for F3
-    d_un = total_demand - (d0 + d1 + d2)
+    d_un = 1 - (d0 + d1 + d2)
 
     F2 = beta2 * d_T
     F3 = beta3 * d_un+ k3
