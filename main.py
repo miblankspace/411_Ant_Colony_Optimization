@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from data_loader import load_mandl1
-#from data_loader import load_mumford0
+from data_loader import load_mumford0
 import heapq
 """
 Ant Colony Optimization (ACO) algorithm for bus route optimization. 
@@ -30,15 +30,23 @@ Constraints:
 """
 
 # When testing with mumford0, set NUM_ROUTES = 12, L_MIN = 2, L_MAX = 15, NUM_ANTS = 20 or 30?, NUM_ITERATIONS = 10 or more
+'''
+#For testing with mandl1, set
 NUM_ROUTES = 4
 L_MIN = 3
 L_MAX = 8
 NUM_ANTS = 10
 NUM_ITERATIONS = 10
+'''
+NUM_ROUTES = 12
+L_MIN = 2
+L_MAX = 15
+NUM_ANTS = 20
+NUM_ITERATIONS = 10
 
 # Load dataset
-travel_time_matrix, demand_matrix = load_mandl1()
-#travel_time_matrix, demand_matrix = load_mumford0()
+#travel_time_matrix, demand_matrix = load_mandl1()
+travel_time_matrix, demand_matrix = load_mumford0()
 
 '''
 Parameters
@@ -62,6 +70,8 @@ def ant_colony(graph, demand, K, L_max, L_min, num_ants, num_iterations, alpha=1
     # Store best solution found
     best_network = None
     best_score = -np.inf
+
+    best_scores_over_time = []  # Track best scores for plotting
 
     # Iterate
     for iteration in range(num_iterations):
@@ -94,7 +104,10 @@ def ant_colony(graph, demand, K, L_max, L_min, num_ants, num_iterations, alpha=1
         for network, score in zip(colony, scores):
             pheromones = update_pheromones(pheromones, network, score)
 
-    return best_network, best_score
+        # Store best score found so far
+        best_scores_over_time.append(best_score)
+
+    return best_network, best_score, best_scores_over_time
 
 def update_pheromones(pheromones, network, score):
     # Deposit pheromones on edges used by the network
@@ -412,9 +425,16 @@ def calculate_shortest_times(graph):
     return shortest_times
 
 # run
-best_network, best_score = ant_colony(travel_time_matrix, demand_matrix, NUM_ROUTES, L_MAX, L_MIN, NUM_ANTS, NUM_ITERATIONS)
+best_network, best_score, best_scores_over_time = ant_colony(travel_time_matrix, demand_matrix, NUM_ROUTES, L_MAX, L_MIN, NUM_ANTS, NUM_ITERATIONS)
 print("\nBest Network:")
 for i, route in enumerate(best_network):
     print(f"Route {i + 1} stops: {[int(stop + 1) for stop in route]}")
 
 print(f"\nBest Score: {best_score:.4f}") # f1 out of 10, * 2 (weight) = out of 20, so best score is 20.0 currently, but change after implement f2, f3, f4
+
+# Plot convergence of best score over iterations
+plt.plot(range(1, len(best_scores_over_time) + 1), best_scores_over_time)
+plt.xlabel("Iteration")
+plt.ylabel("Best Score So Far")
+plt.title("ACO Convergence")
+plt.show()
