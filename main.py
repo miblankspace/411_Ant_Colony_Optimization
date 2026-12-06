@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from data_loader import load_mandl1
+#from data_loader import load_mumford0
 import heapq
 """
 Ant Colony Optimization (ACO) algorithm for bus route optimization. 
@@ -28,14 +29,18 @@ Constraints:
 
 """
 
+# When testing with mumford0, set NUM_ROUTES = 12, L_MIN = 2, L_MAX = 15, NUM_ANTS = 20 or 30?, NUM_ITERATIONS = 10 or more
 NUM_ROUTES = 4
 L_MIN = 3
 L_MAX = 8
 NUM_ANTS = 10
 NUM_ITERATIONS = 10
 
+# When testing with mumford0, set NUM_ROUTES = 6, L_MIN = 3, L_MAX = 8, NUM_ANTS = 10, NUM_ITERATIONS = 10
+
 # Load dataset
 travel_time_matrix, demand_matrix = load_mandl1()
+#travel_time_matrix, demand_matrix = load_mumford0()
 
 '''
 Parameters
