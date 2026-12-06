@@ -36,8 +36,6 @@ L_MAX = 8
 NUM_ANTS = 10
 NUM_ITERATIONS = 10
 
-# When testing with mumford0, set NUM_ROUTES = 6, L_MIN = 3, L_MAX = 8, NUM_ANTS = 10, NUM_ITERATIONS = 10
-
 # Load dataset
 travel_time_matrix, demand_matrix = load_mandl1()
 #travel_time_matrix, demand_matrix = load_mumford0()
