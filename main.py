@@ -222,8 +222,7 @@ def evaluate_objective(network, graph, demand_matrix, shortest_times):
     # F1 is maximize, so the entire objective is maximize for now. if want to minimize, then -weight * F1
     # Evaluate individual objective functions
     f1 = evaluate_f1(network, graph, demand_matrix, shortest_times)
-    f2 = evaluate_f2(network, demand_matrix)
-    f3 = 0  # Placeholder for F3
+    f2, f3 = evaluate_f2_f3(network, demand_matrix)
 
     # Combine objectives using weights from the paper
     w1 = 2.0
@@ -282,7 +281,7 @@ def evaluate_f1(network, graph, demand_matrix, shortest_times):
     # Return demand-weighted average score
     return weighted_score / total_demand
 
-def evaluate_f2(network, demand_matrix):
+def evaluate_f2_f3(network, demand_matrix):
     num_stops = demand_matrix.shape[0]
     K = len(network)
     route_sets = [set(route) for route in network]
@@ -295,6 +294,10 @@ def evaluate_f2(network, demand_matrix):
     k2 = 10 # upper bound of F2 (same as F1)
     alpha2 = a #all demand direct -> d_t = a
     beta2 = k2/alpha2 #lower bound from paper
+
+    # constants for f3
+    k3 = 10 # upper bound of F3 (same as F2 and F1)
+    beta3 = -k3 # lower bound from paper
 
     #Route graph
     route_dist = np.full((K, K), np.inf)
@@ -343,17 +346,17 @@ def evaluate_f2(network, demand_matrix):
     d1 = demand_by_transfers[1] / total_demand
     d2 = demand_by_transfers[2] / total_demand
 
+    # get d_T for F2
     d_T = a * d0 + b * d1 + c * d2 
+
+    #find d_un for F3
+    d_un = total_demand - (d0 + d1 + d2)
+
+    F2 = beta2 * d_T
+    F3 = beta3 * d_un+ k3
    
-    return beta2 * d_T
+    return F2, F3
 
-
-def calculate_f3(network, demand_matrix):
-    # testing things out
-    k3 = 10 # upper bound of F3 (same as F2 and F1)
-    beta3 = -k3 # lower bound from paper
-
-    d_un = 0 # the share of unsatisfied passengers, i.e., those that cannot reach their destination with two or fewer transfers.
 
 def calculate_direct_ivt(network, graph, origin, destination):
     # Helper for evaluating f1
