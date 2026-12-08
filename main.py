@@ -2,30 +2,26 @@ import numpy as np
 import matplotlib.pyplot as plt
 from data_loader import load_mandl1
 from data_loader import load_mumford0
-import heapq
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
 """
 Ant Colony Optimization (ACO) algorithm for bus route optimization. 
 
 Objective:
-Optimize a transit network (aka, generate a set of bus routes) to minimize:
+Optimize a transit network (aka, generate a set of bus routes)
 
     Current optimization:
-    1. F1: Maximize demand-weighted travel-time performance score
-
-    F1 evaluates how much longer passenger journeys take using the transit network determined compared to the shortest possible travel
-    time possible on the graph (see section 4.3.1 in the paper - F1(r) Calculation)
-
-    Future extensions:
+    1. F1: Maximize demand-weighted travel-time performance score (see section 4.3.1 in the paper - F1(r) Calculation)
     2. F2: Maximize demand satisfaction through direct routes and routes requiring one or two transfers (see 4.3.2)
-    3. F3: Minimize unsatisfied passenger demand (see 4.3.3)
-    4. F4: Minimize operating costs (our own extension)
+    3. F3: Maximize score of penalizing unsatisfied passenger demand (reward low unsatisfied demand) (see 4.3.3)
 
 Constraints:
 - A stop cannot appear twice in the same route
 - Fixed number of routes
-- Maximum route length (number of stops per route)
+- Maximum and minimum route length (number of stops per route)
 - Valid connections between stops (i.e. edges in the graph)
 - A network must cover all stops (every stop must be included in at least one route)
+- Routes must be connected to the network (i.e. no isolated routes)
 
 """
 
@@ -41,6 +37,7 @@ NUM_ITERATIONS = 10
 NUM_ROUTES = 12
 L_MIN = 2
 L_MAX = 15
+TRANSFER_PENALTY = 5.0   # minutes added per transfer
 NUM_ANTS = 20
 NUM_ITERATIONS = 10
 
@@ -164,9 +161,6 @@ def feasibility_check(network, graph):
 
     return covered_stops == set(range(num_stops))
 
-def make_small_change(network, graph): # this is what i was talking about (step 5b in doc)
-    pass
-
 def construct_route(graph, pheromones, previous_stops, desired_length, alpha, beta):
     # Select starting stop
     if len(previous_stops) == 0:
@@ -234,8 +228,6 @@ def find_neighbours(graph, current_stop, route, previous_stops):
     return unvisited_neighbours
 
 def evaluate_objective(network, graph, demand_matrix, shortest_times):
-    # TO DO - Expand to include F2, F3, F4
-    # F1 is maximize, so the entire objective is maximize for now. if want to minimize, then -weight * F1
     # Evaluate individual objective functions
     f1 = evaluate_f1(network, graph, demand_matrix, shortest_times)
     f2, f3 = evaluate_f2_f3(network, demand_matrix)
@@ -251,51 +243,35 @@ def evaluate_objective(network, graph, demand_matrix, shortest_times):
 #F1: demand-weighted travel-time performance score
 def evaluate_f1(network, graph, demand_matrix, shortest_times):
 
-    weighted_score = 0
-    total_demand = 0
-
-    # meaning if .shape is (3, 2), returns (3,)
+    times, transfers = calculate_network_journeys(network, graph)
     num_stops = graph.shape[0]
 
-    # Iterate through every origin-destination pair
-    for i in range(num_stops):
-        for j in range(num_stops):
+    # Only consider OD pairs with positive demand
+    pairs = demand_matrix > 0
+    np.fill_diagonal(pairs, False)
 
-            demand = demand_matrix[i, j]
+    # Only consider journeys that require at most 2 transfers
+    served = pairs & (transfers <= 2) & np.isfinite(times)
 
-            # Skip pairs with no demand and trips from a stop to itself
-            if i == j or demand == 0:
-                continue
+    # Calculate detour time
+    detour = times - shortest_times
 
-            # Calculate direct in-vehicle travel time
-            ivt = calculate_direct_ivt(network, graph, i, j)
+    # Research paper-defined constants
+    x_m = 20
+    k1 = 10
+    beta1 = -0.5
 
-            # Skip OD pairs that are not directly served -> currently does not affect score, TO DO (transfers)
-            if not np.isfinite(ivt):
-                continue
+    # Convert detour into a performance score, based on paper
+    scores = np.where((detour >= 0) & (detour <= x_m), beta1 * detour + k1, 0)
 
-            detour = ivt - shortest_times[i, j]
+    # Calculate demand-weighted average F1
+    served_demand = demand_matrix[served].sum()
 
-            # Research paper-defined constants
-            x_m = 20
-            k1 = 10
-            beta1 = -0.5
-
-            # Convert detour into a performance score, based on paper
-            if 0 <= detour <= x_m:
-                score = beta1 * detour + k1
-            else:
-                score = 0
-
-            # Accumulate demand-weighted score
-            weighted_score += demand * score
-            total_demand += demand
-
-    if total_demand == 0:
+    if served_demand == 0:
         return 0
 
-    # Return demand-weighted average score
-    return weighted_score / total_demand
+    f1 = (demand_matrix[served] * scores[served]).sum() / served_demand
+    return f1
 
 def evaluate_f2_f3(network, demand_matrix):
     num_stops = demand_matrix.shape[0]
@@ -375,53 +351,72 @@ def evaluate_f2_f3(network, demand_matrix):
    
     return F2, F3
 
-
-def calculate_direct_ivt(network, graph, origin, destination):
-    # Helper for evaluating f1
-    # Calculate the shortest direct in-vehicle travel time between two stops
-    # DOES NOT ACCOUNT FOR TRANSFERS YET - TO DO (ONLY CONSIDERS DIRECT ROUTES)
-    min_time = np.inf
+def calculate_network_journeys(network, graph):
+    # same method as/taken from GA algorithm
+    # functions as helper for f1 (ivt)
+    n = len(graph)
+    rows, cols, w = [], [], []
+    v = n
 
     for route in network:
-        if origin in route and destination in route:
-            i = route.index(origin)
-            j = route.index(destination)
+        for k, s in enumerate(route):
 
-            start = min(i, j)
-            end = max(i, j)
+            # Connect physical stop to route-specific stop
+            rows += [s, v]
+            cols += [v, s]
+            w += [TRANSFER_PENALTY, 1e-9]
 
-            travel_time = sum(graph[route[k], route[k + 1]] for k in range(start, end)) # Add up times of every edge
+            # Connect consecutive stops along the route
+            if k:
+                t = graph[route[k - 1], s]
 
-            min_time = min(min_time, travel_time)
+                rows += [v - 1, v]
+                cols += [v, v - 1]
+                w += [t, t]
 
-    return min_time
+            v += 1
+
+    # Build expanded graph
+    route_graph = csr_matrix((w, (rows, cols)), shape=(v, v))
+
+    # Calculate shortest journeys
+    dist, pred = dijkstra(route_graph, indices=range(n),return_predecessors=True)
+
+    # Remove initial boarding penalty
+    times = dist[:, :n] - TRANSFER_PENALTY
+    np.fill_diagonal(times, 0)
+
+    # Count transfers
+    transfers = np.full((n, n), np.inf)
+
+    for i, j in zip(*np.nonzero(np.isfinite(times))):
+        if i == j:
+            continue
+
+        boardings, node = 0, j
+
+        while node != i:
+            p = pred[i, node]
+
+            if p < n <= node:
+                boardings += 1
+
+            node = p
+
+        transfers[i, j] = boardings - 1
+
+    return times, transfers
 
 def calculate_shortest_times(graph):
-    # Calculate the shortest possible travel time between every pair of stops using Dijkstra's algorithm
-    # Uh I used AI for this lol bc I can't DSA
-    # graph.shape returns size of matrix e.g. (3, 2). graph.shape[0] returns graph.len (length of row)
+    # Calculate shortest road travel times between all pairs of stops
     num_stops = graph.shape[0]
-    shortest_times = np.full((num_stops, num_stops), np.inf)
+    mask = np.isfinite(graph)
+    np.fill_diagonal(mask, False)
+    rows, cols = np.nonzero(mask)
+    road_graph = csr_matrix((graph[rows, cols], (rows, cols)), shape=(num_stops, num_stops))
 
-    for source in range(num_stops):
-        distances = shortest_times[source]
-        distances[source] = 0
-
-        queue = [(0, source)]
-
-        while queue:
-            current_time, current = heapq.heappop(queue)
-
-            if current_time > distances[current]:
-                continue
-
-            for neighbour in np.where(np.isfinite(graph[current]))[0]:
-                new_time = current_time + graph[current, neighbour]
-
-                if new_time < distances[neighbour]:
-                    distances[neighbour] = new_time
-                    heapq.heappush(queue, (new_time, neighbour))
-
+    # Run Dijkstra from every stop
+    shortest_times = dijkstra(road_graph, directed=True)
     return shortest_times
 
 # run
