@@ -279,9 +279,9 @@ def evaluate_f2_f3(network, demand_matrix):
     route_sets = [set(route) for route in network]
     
     # constants from paper
-    a = 1.0
-    b = 0.5
-    c = 0.25
+    a = 0.8
+    b = 0.15
+    c = 0.05
 
     k2 = 10 # upper bound of F2 (same as F1)
     alpha2 = a #all demand direct -> d_t = a
